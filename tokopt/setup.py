@@ -222,7 +222,10 @@ def _safe_exe(p: str, why: list[str] | None = None) -> str | None:
         return None
     out = r.stdout.removesuffix("\n")  # not strip(): a real path may end in a space
     if r.returncode == 0 and os.path.isabs(out) and "\n" not in out:
-        return out
+        if os.path.isfile(out) and os.access(out, os.X_OK):
+            return out
+        why.append(f"Refusing: {out} is not an executable file")
+        return None
     why.extend(ln for ln in r.stderr.splitlines() if ln.startswith("Refusing"))
     return None
 

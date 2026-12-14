@@ -1104,3 +1104,13 @@ def test_the_leftover_check_only_looks_at_directories_this_run_created(tmp_path)
 def test_the_fixture_is_canonical_two_space_json():
     t = FIXTURE.read_text()
     assert json.dumps(json.loads(t), indent=2, ensure_ascii=False) + "\n" == t
+
+
+@pytest.mark.parametrize("kind", ["directory", "not_executable"])
+def test_a_non_executable_console_script_is_refused(monkeypatch, safe_tmp, kind):
+    if kind == "directory":
+        (safe_tmp / "bin/tokopt-nudge").mkdir(parents=True)
+    else:
+        script(safe_tmp / "bin/tokopt-nudge", mode=0o644)
+    only_path(monkeypatch, safe_tmp / "bin")
+    assert wiz.nudge_command() is None
