@@ -1,0 +1,104 @@
+{
+  "verdict": "approved",
+  "source_reference": {
+    "system": "github",
+    "id": "GH-8",
+    "url": "https://github.com/wfca-mz/token-optimizer/issues/8"
+  },
+  "summary": "Implement an opt-in, local Claude Code Task/Agent model router. Preserve Sonnet as the main model and existing explicit Opus pins; use Haiku only for four approved helper roles. Runtime CLI routing remains unverified until a Task/Agent call succeeds.",
+  "gaps_found": [
+    {
+      "gap": "The live Claude CLI smoke test is blocked by the current session limit before it reaches Task/Agent.",
+      "severity": "minor",
+      "recommendation": "Proceed with local unit and installer verification, but report runtime routing as unverified until a bounded CLI call reaches Task/Agent."
+    }
+  ],
+  "refined_plan": {
+    "objective": "Reduce Claude usage by routing approved lightweight subagent roles to Haiku while preserving the Sonnet main-session default and existing model choices.",
+    "scope": "Add a standard-library-only PreToolUse hook and reversible local installer. Exact Haiku roles are aa_report, aa_pr, aa_docs, and aa_infra_checker. For these roles, default absent, inherit, or Haiku model values to Haiku and preserve explicit Sonnet or Opus. For other roles, change only explicit Haiku to Sonnet and leave other inputs unchanged.",
+    "non_goals": [
+      "Do not change the main model, existing agent definitions, MCP/plugin/skill state, Tastytrade, or tokopt policy.",
+      "Do not inspect prompts, transcripts, tool descriptions, credentials, or account data.",
+      "Do not block delegated calls, inject context, or claim runtime success without a successful Task/Agent call."
+    ],
+    "canonical_names": {
+      "router": "tokopt/model_router.py",
+      "installer": "scripts/install_model_router.py",
+      "route_tests": "tests/test_model_router.py",
+      "installer_tests": "tests/test_model_router_installer.py",
+      "haiku_allowlist": "aa_report, aa_pr, aa_docs, aa_infra_checker",
+      "settings_path": "CLAUDE_CONFIG_DIR/settings.json or ~/.claude/settings.json"
+    },
+    "steps": [
+      "Write exact role/model routing tests first, including preservation of explicit Opus and Sonnet.",
+      "Implement bounded, fail-open Task/Agent input handling that changes only tool_input.model and emits no prompt context or logs.",
+      "Write fake-HOME installer tests for idempotence, CLAUDE_CONFIG_DIR, backup permissions/order, preservation, conflicts, concurrency, and scoped uninstall.",
+      "Implement install/status/uninstall with atomic compare-before-write and a mode-0600 backup.",
+      "Document the policy, commands, verification boundary, and rollback in README.md and CHANGELOG.md.",
+      "Deploy locally, verify installed settings and the route map, then attempt one bounded CLI smoke test if the account limit permits."
+    ]
+  },
+  "acceptance_criteria": [
+    {"criterion": "Only the exact four approved roles default to Haiku for absent, inherit, or Haiku values; explicit Sonnet and Opus are preserved.", "testable": true, "verification_method": "Unit tests for every role and model input."},
+    {"criterion": "Other roles change only explicit Haiku to Sonnet; all other model values and absent values remain unchanged.", "testable": true, "verification_method": "Unit tests include current Opus-pinned reviewer, auditor, and quality-gate roles."},
+    {"criterion": "The hook changes only tool_input.model for Task/Agent calls and never blocks or injects context.", "testable": true, "verification_method": "Input/output fixture equality assertions."},
+    {"criterion": "Malformed or oversized input passes without mutation, blocking, or prompt/tool-argument logging.", "testable": true, "verification_method": "Negative tests with malformed, missing, non-object, and over-limit payloads."},
+    {"criterion": "The installer is idempotent, honors CLAUDE_CONFIG_DIR, preserves unrelated settings, and creates a mode-0600 backup before mutation.", "testable": true, "verification_method": "Fake-HOME integration tests."},
+    {"criterion": "Local deployment preserves Sonnet as main model and Tastytrade as enabled and protected.", "testable": true, "verification_method": "Read back live settings and tokopt policy."},
+    {"criterion": "Runtime routing is verified only if a bounded Claude CLI call reaches Task/Agent; otherwise the exact session-limit failure is recorded.", "testable": true, "verification_method": "Claude CLI structured output or exact session-limit result."}
+  ],
+  "testing_plan": {
+    "unit": ["Exact role/model mapping", "Model-only mutation", "Malformed and oversized payloads", "Non-target passthrough"],
+    "integration": ["Fake-HOME installer lifecycle", "CLAUDE_CONFIG_DIR", "Private backup", "Concurrent edit and conflict detection", "Scoped uninstall"],
+    "e2e": ["Inspect installed hook map", "Run bounded Claude CLI delegation only if account limits permit; otherwise mark runtime unverified"],
+    "negative": ["No prompt, tool, credential, or MCP data logging", "No blocking or context injection", "No overwrite of conflicting or concurrently changed settings"],
+    "regression": ["Preserve main Sonnet, existing Opus-pinned agent definitions, Tastytrade live/protected state, and unrelated Claude settings"]
+  },
+  "security_review": {
+    "risks": ["Hook input is untrusted and may be malformed.", "Incorrect role matching can route quality-sensitive work to a cheaper model.", "Installer writes can race with Claude settings changes.", "Backups contain local configuration."],
+    "controls": ["Bound and validate JSON; exact-match role names; fail open without mutation.", "Never inspect or log prompts, tool arguments, transcripts, credentials, or Tastytrade data.", "Use atomic compare-before-write, conflict refusal, and mode-0600 backups.", "Uninstall only the router-owned hook registration and link."],
+    "secrets_handling": "No credentials are read or written; settings backups are mode 0600.",
+    "auth_requirements": "No network or service authentication is required.",
+    "least_privilege": "The hook transforms one model field in memory; the installer changes only its own settings entry and link."
+  },
+  "compliance_review": {
+    "applicable_frameworks": ["N/A — local developer tooling; no regulated data is in scope."],
+    "requirements": ["Keep local settings backups private.", "Leave Tastytrade MCP and account data outside the change."],
+    "audit_trail": "Private backup, status output, tests, and a live settings read-back provide local evidence."
+  },
+  "edge_cases": [
+    {"case": "Unknown role or lookalike name", "expected_behavior": "Never assign Haiku unless the exact allowlist matches."},
+    {"case": "Explicit Opus on any role", "expected_behavior": "Preserve the explicit Opus value."},
+    {"case": "Missing or malformed hook payload", "expected_behavior": "Exit successfully with no mutation and no block."},
+    {"case": "Settings change during install", "expected_behavior": "Detect digest mismatch and abort without overwriting."}
+  ],
+  "failure_modes": [
+    {"failure": "Malformed or oversized hook input", "degradation": "No routing mutation; delegated call proceeds.", "recovery": "Inspect bounded parser fixtures; do not widen limits without evidence."},
+    {"failure": "Settings conflict or concurrent write", "degradation": "Installer exits before replacing current settings.", "recovery": "Inspect current file and backup, then rerun when stable."},
+    {"failure": "Claude CLI session limit prevents Task/Agent call", "degradation": "Runtime routing remains unverified.", "recovery": "Retry one bounded smoke test after reset."}
+  ],
+  "observability": {
+    "logs": ["Installer status and sanitized errors only; no per-call or prompt logs."],
+    "metrics": ["N/A — no telemetry; local status reports registration and route map."],
+    "alerts": ["N/A — local tool; installer returns actionable nonzero errors."],
+    "error_messages": ["Report settings conflict, backup failure, or invalid registration without exposing prompt or secret content."]
+  },
+  "deployment": {
+    "steps": ["Run tests locally.", "Install the current package and router hook.", "Inspect installed settings and route map.", "Verify Sonnet and Tastytrade protection remain intact.", "Attempt one bounded CLI delegation if limits permit."],
+    "rollback": ["Run router uninstall.", "Restore a private backup only after checking for newer unrelated changes.", "Verify Sonnet and Tastytrade settings after rollback."],
+    "backward_compatibility": "Without installation, tokopt behavior is unchanged.",
+    "migration": "N/A — local settings only; no remote schema or account migration."
+  },
+  "definition_of_done": [
+    "Issue criteria pass local unit and installer integration verification.",
+    "Installed route map is read back; main Sonnet and Tastytrade enabled/protected are confirmed.",
+    "Runtime routing is either verified by a Task/Agent call or explicitly marked unverified with exact session-limit evidence.",
+    "Independent audit passes each issue acceptance criterion."
+  ],
+  "documentation": {"updates_needed": ["README.md: route precedence, install/status/uninstall, verification boundary, and rollback.", "CHANGELOG.md: optional local Claude model router."]},
+  "improvements": {
+    "docs_to_update": ["README.md should distinguish installed-hook inspection from live Task/Agent runtime verification."],
+    "proposed_ci_checks": ["Test exact allowlist and model precedence.", "Test fake-HOME install preservation and backup behavior."],
+    "agents_md_additions": ["Preserve explicit Opus/Sonnet; use Haiku only for the exact approved roles; never treat installed state as runtime proof."]
+  }
+}
