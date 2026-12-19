@@ -26,6 +26,7 @@ def test_allowlisted_role_defaults_to_haiku_and_preserves_explicit_models():
 def test_non_allowlisted_roles_only_upgrade_explicit_haiku():
     for tool in ("Task", "Agent"):
         assert route_input(call(tool, ROLE_PREFIX + "dev", "haiku"))["model"] == "sonnet"
+        assert route_input(call(tool, ROLE_PREFIX + "dev", "inherit"))["model"] == "sonnet"
         assert route_input(call(tool, ROLE_PREFIX + "dev"))["model"] == "sonnet"
         assert route_input(call(tool, ROLE_PREFIX + "code_reviewer", "opus")) is None
         assert route_input(call(tool, ROLE_PREFIX + "auditor", "sonnet")) is None

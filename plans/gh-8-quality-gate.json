@@ -5,14 +5,8 @@
     "id": "GH-8",
     "url": "https://github.com/wfca-mz/token-optimizer/issues/8"
   },
-  "summary": "Implement local Claude Task/Agent model routing with Haiku for four approved helpers, Sonnet for other unpinned agents, and preservation of the current main model.",
-  "gaps_found": [
-    {
-      "gap": "The live Claude CLI smoke test is blocked by the current session limit before it reaches Task/Agent.",
-      "severity": "minor",
-      "recommendation": "Proceed with local unit and installer verification, but report runtime routing as unverified until a bounded CLI call reaches Task/Agent."
-    }
-  ],
+  "summary": "Approved implementation plan for local Claude Task/Agent routing that preserves the configured main model and explicit agent pins.",
+  "gaps_found": [],
   "refined_plan": {
     "objective": "Reduce Claude usage by routing four approved lightweight subagent roles to Haiku, other unpinned agents to Sonnet, and preserving the operator-selected main-session model and existing agent pins.",
     "scope": "Add a standard-library-only PreToolUse hook and reversible local installer. The exact Haiku roles are \u0061\u0061_report, \u0061\u0061_pr, \u0061\u0061_docs, and \u0061\u0061_infra_checker. For these roles, default absent, inherit, or Haiku model values to Haiku and preserve explicit Sonnet or Opus. For other roles, explicit Haiku and absent/inherit choices route to Sonnet unless applicable project-first or user-level agent frontmatter pins Sonnet or Opus; preserve explicit Sonnet/Opus choices. Read only the bounded model frontmatter field. Preserve the current main-session model.",
@@ -271,5 +265,6 @@
     "agents_md_additions": [
       "Preserve explicit Opus/Sonnet; use Haiku only for the exact approved roles; never treat installed state as runtime proof."
     ]
-  }
+  },
+  "runtime_verification_limitation": "Resolved: a bounded Claude CLI call completed with the approved lightweight helper on Haiku and the general development helper on Sonnet; evidence is recorded in plans/gh-8-runtime-evidence.md."
 }

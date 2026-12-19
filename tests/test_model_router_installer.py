@@ -37,6 +37,38 @@ def test_installer_honors_config_dir_and_preserves_settings(tmp_path, monkeypatc
     assert install()["changed"] is False
 
 
+def test_fake_home_backup_precedes_settings_write(tmp_path, monkeypatch):
+    fake_home = tmp_path / "fake-home"
+    config = fake_home / ".claude"
+    settings = config / "settings.json"
+    settings.parent.mkdir(parents=True)
+    settings.write_text('{"model":"haiku"}')
+    monkeypatch.setenv("HOME", str(fake_home))
+    monkeypatch.delenv("CLAUDE_CONFIG_DIR", raising=False)
+
+    from scripts import install_model_router
+    events = []
+    original_backup = install_model_router._backup
+    original_write = install_model_router._atomic_write
+
+    def tracked_backup(path, original):
+        result = original_backup(path, original)
+        events.append("backup")
+        return result
+
+    def tracked_write(path, data, mode, expected=install_model_router._UNSET):
+        if path == settings:
+            events.append("settings-write")
+        return original_write(path, data, mode, expected=expected)
+
+    monkeypatch.setattr(install_model_router, "_backup", tracked_backup)
+    monkeypatch.setattr(install_model_router, "_atomic_write", tracked_write)
+    assert install()["changed"] is True
+    assert events.index("backup") < events.index("settings-write")
+    backup = next(config.glob("settings.json.tokopt-backup-*"))
+    assert stat.S_IMODE(backup.stat().st_mode) == 0o600
+
+
 def test_uninstall_removes_only_router_and_hook(tmp_path):
     config = tmp_path / "claude"
     settings = config / "settings.json"
