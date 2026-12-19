@@ -15,9 +15,10 @@ classifiers = ["License :: OSI Approved :: MIT License", "Programming Language :
 [project.scripts]
 tokopt = "tokopt.cli:main"
 tokopt-nudge = "tokopt.nudge:main"
+tokopt-route = "scripts.install_model_router:main"
 
 [tool.setuptools]
-packages = ["tokopt"]
+packages = ["tokopt", "scripts"]
 
 [tool.pytest.ini_options]
 pythonpath = ["."]

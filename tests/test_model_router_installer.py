@@ -1,0 +1,100 @@
+import json
+import os
+import shlex
+import stat
+from pathlib import Path
+
+import pytest
+
+from scripts.install_model_router import HOOK_NAME, install, status, uninstall
+
+
+def test_installer_honors_config_dir_and_preserves_settings(tmp_path, monkeypatch):
+    config = tmp_path / "custom claude"
+    settings = config / "settings.json"
+    original = {"model": "haiku", "mcpServers": {"tastytrade": {"enabled": True}},
+                "hooks": {"SessionStart": [{"hooks": [{"command": "leave-me"}]}], "PreToolUse": []}}
+    settings.parent.mkdir()
+    settings.write_text(json.dumps(original))
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(config))
+
+    result = install()
+    assert result["changed"] is True
+    live = json.loads(settings.read_text())
+    assert live["model"] == "haiku"
+    assert live["mcpServers"] == original["mcpServers"]
+    assert live["hooks"]["SessionStart"] == original["hooks"]["SessionStart"]
+    assert len(live["hooks"]["PreToolUse"]) == 1
+    backups = list(config.glob("settings.json.tokopt-backup-*"))
+    assert len(backups) == 1
+    assert stat.S_IMODE(backups[0].stat().st_mode) == 0o600
+    assert json.loads(backups[0].read_text()) == original
+    assert status()["status"] == "installed"
+    assert status()["route_map"]["main_model"] == "unchanged"
+    assert len(status()["route_map"]["haiku_default_roles"]) == 4
+    command = live["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
+    assert Path(shlex.split(command)[1]) == config / "hooks" / HOOK_NAME
+    assert install()["changed"] is False
+
+
+def test_uninstall_removes_only_router_and_hook(tmp_path):
+    config = tmp_path / "claude"
+    settings = config / "settings.json"
+    settings.parent.mkdir()
+    settings.write_text(json.dumps({"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [{"command": "other"}]}]}}))
+    installed = install(config)
+    hook_path = Path(installed["hook"])
+    assert hook_path.exists()
+    live = json.loads(settings.read_text())
+    live["hooks"]["PreToolUse"][-1]["hooks"].append({"type": "command", "command": "shared-hook"})
+    settings.write_text(json.dumps(live))
+
+    result = uninstall(config)
+    assert result["changed"] is True
+    assert not hook_path.exists()
+    live = json.loads(settings.read_text())
+    assert live["hooks"]["PreToolUse"] == [
+        {"matcher": "Bash", "hooks": [{"command": "other"}]},
+        {"matcher": "Task|Agent", "hooks": [{"type": "command", "command": "shared-hook"}]},
+    ]
+    assert status(config)["status"] == "not-installed"
+
+
+def test_install_refuses_to_overwrite_unowned_hook_file(tmp_path):
+    config = tmp_path / "claude"
+    hook_path = config / "hooks" / HOOK_NAME
+    hook_path.parent.mkdir(parents=True)
+    hook_path.write_text("operator file")
+    with pytest.raises(FileExistsError):
+        install(config)
+    assert hook_path.read_text() == "operator file"
+
+
+def test_settings_concurrent_edit_is_not_overwritten(tmp_path, monkeypatch):
+    config = tmp_path / "claude"
+    settings = config / "settings.json"
+    settings.parent.mkdir()
+    settings.write_text('{"model":"haiku"}')
+    from scripts import install_model_router
+
+    def raced_write(path, data, mode, expected=None):
+        if path == settings:
+            settings.write_text('{"model":"opus"}')
+            return original_write(path, data, mode, expected=expected)
+        original_write(path, data, mode, expected=expected)
+
+    original_write = install_model_router._atomic_write
+    monkeypatch.setattr(install_model_router, "_atomic_write", raced_write)
+    with pytest.raises(RuntimeError, match="changed during operation"):
+        install(config)
+    assert json.loads(settings.read_text()) == {"model": "opus"}
+
+
+def test_status_reports_malformed_hook_shapes(tmp_path):
+    config = tmp_path / "claude"
+    config.mkdir()
+    settings = config / "settings.json"
+    settings.write_text(json.dumps({"hooks": {"PreToolUse": {"bad": True}}}))
+    assert status(config)["status"] == "invalid-settings"
+    settings.write_text(json.dumps({"hooks": {"PreToolUse": [{"matcher": "Task", "hooks": None}]}}))
+    assert status(config)["status"] == "invalid-settings"
