@@ -71,12 +71,29 @@ def _command(hook_path):
 
 
 def _load(settings):
+    try:
+        descriptor = os.open(settings, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
+    except FileNotFoundError:
+        return None, {"hooks": {}}
+    except OSError as exc:
+        if settings.is_symlink():
+            raise RuntimeError(f"refusing to replace symlinked Claude settings: {settings}") from exc
+        raise
+    try:
+        if not stat.S_ISREG(os.fstat(descriptor).st_mode):
+            raise RuntimeError(f"refusing to read non-regular Claude settings: {settings}")
+        with os.fdopen(descriptor, "rb") as stream:
+            descriptor = -1
+            original = stream.read()
+    finally:
+        if descriptor >= 0:
+            os.close(descriptor)
     if settings.is_symlink():
         raise RuntimeError(f"refusing to replace symlinked Claude settings: {settings}")
-    if not settings.exists():
-        return None, {"hooks": {}}
-    original = settings.read_bytes()
-    return original, json.loads(original)
+    document = json.loads(original)
+    if not isinstance(document, dict):
+        raise RuntimeError("Claude settings root must be a JSON object")
+    return original, document
 
 
 def _write_settings(settings, original, document):
@@ -134,11 +151,12 @@ def install(config_dir=None):
 def status(config_dir=None):
     root = config_root(config_dir)
     settings = root / "settings.json"
-    if not settings.exists():
+    try:
+        original, document = _load(settings)
+    except (OSError, RuntimeError, ValueError) as exc:
+        return {"status": "invalid-settings", "settings": str(settings), "error": str(exc)}
+    if original is None:
         return {"status": "not-installed", "settings": str(settings)}
-    document = json.loads(settings.read_bytes())
-    if not isinstance(document, dict):
-        return {"status": "invalid-settings", "settings": str(settings), "error": "settings root must be an object"}
     hook_path = root / "hooks" / HOOK_NAME
     command = _command(hook_path)
     hooks = document.get("hooks")
@@ -167,7 +185,10 @@ def status(config_dir=None):
 def uninstall(config_dir=None):
     root = config_root(config_dir)
     settings = root / "settings.json"
-    original, document = _load(settings)
+    try:
+        original, document = _load(settings)
+    except (OSError, RuntimeError, ValueError):
+        return {"status": "invalid-settings", "changed": False}
     if original is None:
         return {"status": "not-installed", "changed": False}
     if not isinstance(document, dict):

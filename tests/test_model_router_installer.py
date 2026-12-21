@@ -130,3 +130,27 @@ def test_status_reports_malformed_hook_shapes(tmp_path):
     assert status(config)["status"] == "invalid-settings"
     settings.write_text(json.dumps({"hooks": {"PreToolUse": [{"matcher": "Task", "hooks": None}]}}))
     assert status(config)["status"] == "invalid-settings"
+
+
+def test_settings_root_must_be_an_object(tmp_path):
+    config = tmp_path / "claude"
+    config.mkdir()
+    settings = config / "settings.json"
+    settings.write_text("[]")
+
+    with pytest.raises(RuntimeError, match="root must be a JSON object"):
+        install(config)
+    assert status(config)["status"] == "invalid-settings"
+    assert uninstall(config)["status"] == "invalid-settings"
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="named pipes are unavailable")
+def test_settings_fifo_is_rejected_without_reading(tmp_path):
+    config = tmp_path / "claude"
+    config.mkdir()
+    settings = config / "settings.json"
+    os.mkfifo(settings)
+
+    with pytest.raises(RuntimeError, match="non-regular Claude settings"):
+        install(config)
+    assert status(config)["status"] == "invalid-settings"
