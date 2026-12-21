@@ -20,6 +20,24 @@ tokopt apply --yes
 tokopt restore <ledger-id> | --all
 ```
 
+### Optional Claude subagent model routing
+
+`tokopt-route --install` adds a local `PreToolUse` hook for Claude `Task` and
+`Agent` calls. The four approved lightweight helper roles default to Haiku
+when the call omits its model or uses `inherit`/Haiku. Explicit Sonnet and Opus
+choices are preserved. Other roles use Sonnet when the call omits a model or
+uses `inherit`/Haiku, except when the applicable project or user agent
+definition pins Sonnet or Opus. The hook reads only bounded model frontmatter
+and prefers the project definition; it does not read the prompt body. The main
+model is not changed.
+
+Use `tokopt-route --status` to inspect registration and `tokopt-route
+--uninstall` to remove only tokopt's hook. It honors `CLAUDE_CONFIG_DIR`,
+preserves unrelated settings, and creates a mode-0600 settings backup before
+changing an existing settings file. Restart Claude Code after installation.
+Status confirms installation only; live routing is verified only when a Claude
+CLI call reaches `Task` or `Agent`.
+
 Only `restore` takes a positional argument; `apply` and `report` reject stray ones. Example report row: `terraform@x   claude  plugin  15d ago  ~100  KEEP: used 15d ago`. `~` means chars/4 of skill descriptions; `n/a` means the size is not measurable (MCP tool schemas), and tokopt never invents a number.
 
 ## What is automated and what is advisory

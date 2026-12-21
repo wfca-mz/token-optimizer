@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Add an optional local Claude Code subagent model router with an exact Haiku
+  allowlist and reversible installer.
+
 ## 0.1.0 (unreleased)
 
 First shareable release. Changes from the pre-review import:

@@ -19,5 +19,12 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
       - run: python -m pip install -r requirements-dev.txt
+      - name: Create isolated test temp directory
+        run: |
+          private_tmp="/usr/local/share/tokopt-ci-${GITHUB_RUN_ID}"
+          sudo mkdir -p "$private_tmp"
+          sudo chown "$(id -u):$(id -g)" "$private_tmp"
+          chmod 700 "$private_tmp"
+          printf 'TMPDIR=%s\n' "$private_tmp" >> "$GITHUB_ENV"
       - run: python -m pytest -q
       - run: pyright tokopt
