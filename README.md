@@ -38,6 +38,14 @@ changing an existing settings file. Restart Claude Code after installation.
 Status confirms installation only; live routing is verified only when a Claude
 CLI call reaches `Task` or `Agent`.
 
+For an opt-in routing diagnostic, start a CLI session with
+`TOKOPT_ROUTER_LOG=1 claude --debug`. When tokopt changes a delegated model,
+the hook writes only the subagent role and selected model to stderr; Claude
+Code records hook stderr in that session's debug log at
+`~/.claude/debug/<session-id>.txt`. Logging is off by default and never records
+prompts or tool arguments. This confirms the routing decision, not token
+savings. See the [Claude Code hook debug guide](https://code.claude.com/docs/en/hooks#debug-hooks).
+
 Only `restore` takes a positional argument; `apply` and `report` reject stray ones. Example report row: `terraform@x   claude  plugin  15d ago  ~100  KEEP: used 15d ago`. `~` means chars/4 of skill descriptions; `n/a` means the size is not measurable (MCP tool schemas), and tokopt never invents a number.
 
 ## What is automated and what is advisory

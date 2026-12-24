@@ -111,6 +111,22 @@ def route_payload(payload, config_dir=None):
     return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "updatedInput": updated}}
 
 
+def _log_route(role, model):
+    """Write an opt-in, sanitized model-routing diagnostic to stderr."""
+    if os.environ.get("TOKOPT_ROUTER_LOG") != "1":
+        return
+    safe_role = (
+        role if isinstance(role, str) and re.fullmatch(r"[A-Za-z0-9_-]{1,64}", role) else "unknown"
+    )
+    if model not in {"haiku", "sonnet"}:
+        return
+    try:
+        sys.stderr.write(f"tokopt-route: role={safe_role} model={model}\n")
+    except (OSError, ValueError):
+        # Diagnostics must never interfere with Claude's tool call.
+        return
+
+
 def main():
     raw = sys.stdin.buffer.read(MAX_INPUT_BYTES + 1)
     if len(raw) > MAX_INPUT_BYTES:
@@ -121,6 +137,11 @@ def main():
         return 0
     output = route_payload(payload)
     if output is not None:
+        tool_input = payload["tool_input"]
+        _log_route(
+            tool_input.get("subagent_type"),
+            output["hookSpecificOutput"]["updatedInput"]["model"],
+        )
         sys.stdout.write(json.dumps(output, separators=(",", ":")))
     return 0
 
