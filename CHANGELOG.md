@@ -4,6 +4,7 @@
 
 - Add an optional local Claude Code subagent model router with an exact Haiku
   allowlist and reversible installer.
+- Add opt-in sanitized stderr diagnostics for model routing decisions.
 
 ## 0.1.0 (unreleased)
 

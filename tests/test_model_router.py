@@ -1,6 +1,9 @@
 import json
+import os
 import subprocess
 import sys
+
+import pytest
 
 from tokopt.model_router import route_input, route_payload
 
@@ -118,3 +121,37 @@ def test_cli_fails_open_for_bad_and_oversized_input():
         assert proc.returncode == 0
         assert proc.stdout == b""
         assert proc.stderr == b""
+
+
+def test_route_logging_is_opt_in_and_keeps_stdout_json_only():
+    payload = call("Task", ROLE_PREFIX + "report")
+    payload["tool_input"]["prompt"] = "private prompt marker"
+    base_env = os.environ.copy()
+    base_env.pop("TOKOPT_ROUTER_LOG", None)
+
+    quiet = subprocess.run([sys.executable, "-m", "tokopt.model_router"],
+                           input=json.dumps(payload).encode(), capture_output=True, env=base_env)
+    assert quiet.returncode == 0
+    assert quiet.stderr == b""
+    assert json.loads(quiet.stdout)["hookSpecificOutput"]["updatedInput"]["model"] == "haiku"
+
+    logged_env = {**base_env, "TOKOPT_ROUTER_LOG": "1"}
+    logged = subprocess.run([sys.executable, "-m", "tokopt.model_router"],
+                            input=json.dumps(payload).encode(), capture_output=True, env=logged_env)
+    assert logged.returncode == 0
+    assert logged.stderr == f"tokopt-route: role={ROLE_PREFIX}report model=haiku\n".encode()
+    assert "private prompt marker" not in logged.stderr.decode()
+    assert json.loads(logged.stdout)["hookSpecificOutput"]["updatedInput"]["model"] == "haiku"
+
+
+@pytest.mark.parametrize("exception", [OSError, ValueError])
+def test_route_logging_failure_does_not_fail_open_hook(monkeypatch, exception):
+    from tokopt.model_router import _log_route
+
+    class ClosedStderr:
+        def write(self, value):
+            raise exception("closed")
+
+    monkeypatch.setattr(sys, "stderr", ClosedStderr())
+    monkeypatch.setenv("TOKOPT_ROUTER_LOG", "1")
+    _log_route(ROLE_PREFIX + "report", "haiku")
