@@ -11,6 +11,31 @@ pipx install .            # gives you the `tokopt` command
 python -m tokopt report   # or run from a checkout, no install
 ```
 
+## Setup wizard
+
+```
+tokopt setup               # interactive: every step is shown first and can be skipped
+tokopt setup --dry-run     # print every step, write nothing
+tokopt setup --yes         # non-interactive: accept each step's default
+tokopt setup --uninstall   # remove the nudge hook entry and the launchd job
+```
+
+Steps: (1) detect Claude Code, Codex, Hermes and Gemini and say what tokopt can do for each (Gemini is read-only; only Claude sessions are stopped); (2) create or show the policy, optionally editing idle days, session hours, `protect` and `cheap_agents` with validated input (comments in the file are kept, a backup is written first; a value that cannot be edited safely is left for you to edit); (3) run the read-only report; (4) add the context nudge hook to Claude's `settings.json` `hooks.UserPromptSubmit`; (5) on macOS, run the launchd installer (`tokopt/install-tokopt-launchd.sh`, shipped in the package so it works after `pipx install`; `scripts/install-tokopt-launchd.sh` in a checkout only forwards to it) (elsewhere print the manual cron line; scheduling is never an error); (6) the first `apply`: plain `tokopt apply`, so you see the plan and answer its own y/N prompt (the confirmation marker is written only by that gate). The wizard exits non-zero if the hook step, the launchd installer or `apply` failed, but still runs the remaining steps. Declining at `apply`'s own prompt is reported and is not a wizard failure (standalone `tokopt apply` still exits 2 then); a busy lock, an unusable state directory or an invalid policy make the wizard exit non-zero.
+
+The hook (step 4): the command written is the resolved real path of the `tokopt-nudge` console script, found only through absolute `PATH` entries (a `.`, empty or relative entry is ignored, because the hook runs in every project's directory) or next to the running interpreter. The same checks as the launchd installer apply (they are the installer's own code, `pinned_exe`): every symlink hop, the file and every directory up to `/` must be owned by you or root and not group/world-writable, and the shebang interpreter gets the same check (`#!/usr/bin/env` is refused). That includes the installer's one carve-out: a directory you own with group `admin`, mode 775 (stock Homebrew) is accepted. On Linux a home directory that is 775 user:user (user-private groups) is refused by design: tighten it (`chmod g-w ~`) or install where the chain is private. There is no interpreter fallback: if no safe `tokopt-nudge` exists the step stops, says why and exits non-zero; install with `pipx` so a console script exists. The hook is added once and setup records the exact command it wrote (also when it finds its hook already installed without a record) in `~/.local/state/tokopt/setup-hook.json` (0600, at most 1 MiB; only entries that are one absolute `.../tokopt-nudge` path are honoured, anything else in that file is ignored; `--uninstall` also drops a record when no hook is left). `--uninstall` removes that recorded command, never one re-derived from a fresh lookup, so it works even when no safe program can be found any more (a moved venv, another interpreter). Hooks from a build that kept no record are recognised only if they are the absolute path of this installation's own `tokopt-nudge`. If a hook that is provably tokopt's is registered but out of date (a recorded older command, an absolute `<python> [-I] -m tokopt.nudge` (deliberately treated as tokopt's: it names tokopt's own module), or an absolute `tokopt-nudge` that no longer exists), setup says so and replaces it in place, also when the current command is registered next to it; anything else, including a `tokopt-nudge` that still exists elsewhere, a bare or relative `tokopt-nudge` or `./tokopt-nudge` (never resolved against the current directory), `~/...` or `$HOME/...` forms and wrappers, is yours and is left alone by install and `--uninstall`. A 0600 backup goes to `~/.local/state/tokopt/backups` first, the JSON is checked before and after, the write is atomic and keeps the file mode. A `settings.json` that is invalid or not 2-space JSON is refused and left alone. A symlinked `settings.json` (dotfile managers) is followed like every other agent config: the link stays and its target is replaced atomically, but only if the target is a regular file you own. Removing the last hook also removes the then-empty `hooks` object, even if you had written an empty one yourself (the JSON means the same). Codex is not offered the hook: Codex registers `UserPromptSubmit` hooks only through plugins and the nudge reads Claude transcripts.
+
+Without a terminal, `setup` refuses unless `--yes` or `--dry-run` is given. `--yes` takes each step's default: yes for the report, the hook (including replacing a stale one) and the launchd job, **no for the first `apply`** (it parks things and stops sessions, so run it yourself after reading the plan). It never parks or stops anything. `--dry-run` also skips the report, because the report caches scans under the state directory. `--uninstall` keeps the ledger and backups.
+
+## Install on another machine
+
+```
+git clone https://github.com/wfca-mz/token-optimizer && cd token-optimizer
+pipx install .
+tokopt setup               # or `tokopt setup --dry-run` first
+```
+
+Then work as usual; the 03:30 job (macOS) re-runs `apply --scheduled` daily. To remove everything: `tokopt setup --uninstall`, `tokopt restore --all`, `pipx uninstall tokopt`.
+
 ## Use
 
 ```
@@ -93,7 +118,7 @@ Restoring a `~/.claude.json` server appends it to the end of `mcpServers`, so th
 
 ## Scheduling (macOS)
 
-`pipx install .`, then `scripts/install-tokopt-launchd.sh` installs a daily 03:30 `tokopt apply --scheduled` job. launchd gets the program and arguments as separate plist strings (no shell); the installer uses the `tokopt` command on PATH, or an absolute Python >= 3.11 on which `-m tokopt --version` works. It requires an absolute path whose resolved file and every parent directory are owned by you (or root), are not world-writable and are not in Dropbox/iCloud/CloudStorage; the same checks apply to the interpreter in a script's `#!` line (`#!/usr/bin/env` is refused). A group-writable path is refused, except a directory you own whose group is exactly `admin` and that you are a member of (the stock Homebrew layout, 775 you:admin): other local administrators are then trusted, as they can already `sudo`. `staff` is never trusted. If you do not accept that, install with `pipx`, or into a virtualenv that is not group-writable and whose bin directory on PATH holds the `tokopt` console script; the installer then pins that script's resolved path in the plist and the job runs the console script. `TOKOPT_PYTHON` is read only when no `tokopt` is on PATH, and only for an interpreter that has tokopt in its own site-packages (the installer resolves symlinks, so a venv's `bin/python` would become the base interpreter, which does not have tokopt); that fallback runs `python -I`, which ignores per-user site-packages. If `CLAUDE_CONFIG_DIR` or `CODEX_HOME` is set when you install, the plist carries them (and a scheduled run whose paths differ from the confirmed ones refuses). `--uninstall` removes it. Run `tokopt apply` by hand once first; re-confirm after policy changes.
+`pipx install .`, then `tokopt setup` (or, from a checkout, `scripts/install-tokopt-launchd.sh`, which forwards to the script shipped in the package as `tokopt/install-tokopt-launchd.sh`) installs a daily 03:30 `tokopt apply --scheduled` job. launchd gets the program and arguments as separate plist strings (no shell); the installer uses the `tokopt` command on PATH, or an absolute Python >= 3.11 on which `-m tokopt --version` works. It requires an absolute path whose resolved file and every parent directory are owned by you (or root), are not world-writable and are not in Dropbox/iCloud/CloudStorage; the same checks apply to the interpreter in a script's `#!` line (`#!/usr/bin/env` is refused). A group-writable path is refused, except a directory you own whose group is exactly `admin` and that you are a member of (the stock Homebrew layout, 775 you:admin): other local administrators are then trusted, as they can already `sudo`. `staff` is never trusted. If you do not accept that, install with `pipx`, or into a virtualenv that is not group-writable and whose bin directory on PATH holds the `tokopt` console script; the installer then pins that script's resolved path in the plist and the job runs the console script. `TOKOPT_PYTHON` is read only when no `tokopt` is on PATH, and only for an interpreter that has tokopt in its own site-packages (the installer resolves symlinks, so a venv's `bin/python` would become the base interpreter, which does not have tokopt); that fallback runs `python -I`, which ignores per-user site-packages. If `CLAUDE_CONFIG_DIR` or `CODEX_HOME` is set when you install, the plist carries them (and a scheduled run whose paths differ from the confirmed ones refuses). `--uninstall` removes it. Run `tokopt apply` by hand once first; re-confirm after policy changes.
 
 After upgrading Python (`brew upgrade`) or reinstalling pipx, re-run the installer: the job pins the resolved program path, which a Cellar or pipx-venv change removes, and the 03:30 run would then silently never happen. `scripts/install-tokopt-launchd.sh --status` and `tokopt report` both warn when the pinned program has vanished.
 
@@ -101,11 +126,11 @@ Log rotation: the job appends to `~/.local/state/tokopt/logs/tokopt.out.log` and
 
 ## Context nudge (optional)
 
-`tokopt-nudge` (always exits 0) is a Claude `UserPromptSubmit` hook that prints one `/clear` hint when the context exceeds 150k tokens. Add it under `hooks.UserPromptSubmit` in `~/.claude/settings.json`.
+`tokopt-nudge` (always exits 0) is a Claude `UserPromptSubmit` hook that prints one `/clear` hint when the context exceeds 150k tokens. `tokopt setup` adds it under `hooks.UserPromptSubmit` in `~/.claude/settings.json` for you (see Setup wizard); to do it by hand, add an entry whose command is the path of the `tokopt-nudge` console script.
 
 ## Uninstall
 
-`tokopt restore --all`, then `scripts/install-tokopt-launchd.sh --uninstall` if you scheduled it, then `pipx uninstall tokopt`. Optionally delete `~/.config/tokopt` and `~/.local/state/tokopt`.
+`tokopt restore --all`, then `tokopt setup --uninstall` (or `scripts/install-tokopt-launchd.sh --uninstall`) if you scheduled it, then `pipx uninstall tokopt`. Optionally delete `~/.config/tokopt` and `~/.local/state/tokopt`.
 
 ## FAQ
 

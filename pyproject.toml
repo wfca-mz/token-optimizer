@@ -20,6 +20,9 @@ tokopt-route = "scripts.install_model_router:main"
 [tool.setuptools]
 packages = ["tokopt", "scripts"]
 
+[tool.setuptools.package-data]
+tokopt = ["install-tokopt-launchd.sh"]
+
 [tool.pytest.ini_options]
 pythonpath = ["."]
 testpaths = ["tests"]
